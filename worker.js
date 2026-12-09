@@ -96,6 +96,8 @@ function csvRowsToRecords(text) {
     const first = String(row[0]).trim();
     if (first.startsWith("{")) continue; // importId metadata line
     if (row.length < 84) continue;
+    if (String(row[2]).trim().toLowerCase() === "survey preview") continue; // drop preview/test submissions (2026-12-09)
+    if (String(row[15] || "").trim().toLowerCase() === "preview") continue;
     if (!/^\s*\d+\s*-\s*\d+/.test(String(row[19] || ""))) continue; // age bucket required: drops header rows
     data.push(row);
   }
@@ -115,9 +117,9 @@ function corrOf(cols) { // complete-case correlation matrix
   }
   return C;
 }
-function omegaPCA(itemRows) { // McDonald's omega-total, approx: loadings = first PC of the correlation matrix
+function omegaPCA(itemRows, minN) { // McDonald's omega-total, approx: loadings = first PC of the correlation matrix
   const used = itemRows.filter(r => r.every(x => x != null));
-  if (used.length < 10 || used[0].length < 2) return null;
+  if (used.length < (minN || 10) || used[0].length < 2) return null;
   const k = used[0].length;
   const cols = []; for (let j = 0; j < k; j++) cols.push(used.map(r => r[j]));
   const C = corrOf(cols);
@@ -138,11 +140,11 @@ function omegaPCA(itemRows) { // McDonald's omega-total, approx: loadings = firs
 }
 const sd = xs => { const d = defined(xs); if (d.length < 2) return null; const m = sum(d) / d.length; return Math.sqrt(sum(d.map(x => (x - m) ** 2)) / (d.length - 1)); };
 const rowMeans = rows => rows.map(r => { const d = defined(r); return d.length === r.length ? sum(r) / r.length : (d.length ? sum(d) / d.length : null); });
-function alpha(items) { // items: array of item-arrays
+function alpha(items, minN) { // items: array of item-arrays; minN lowers the gate for exploratory display only
   if (!items.length || !items[0]) return null;
   const k = items[0].length;
   const used = items.filter(it => it.every(x => x != null));
-  if (used.length < 10) return null; // publication gate: alpha meaningless below n=10
+  if (used.length < (minN || 10)) return null; // publication gate: alpha meaningless below n=10
   const vars = used[0].map((_, j) => { const d = used.map(it => it[j]); const m = sum(d) / d.length; return sum(d.map(x => (x - m) ** 2)) / (d.length - 1); });
   const rowSums = used.map(it => sum(it));
   const mT = sum(rowSums) / rowSums.length;
@@ -224,14 +226,16 @@ function computeMetrics(records) {
     intDelta: { mean: mean(deltas), up: deltas.filter(d => d > 0).length, same: deltas.filter(d => d === 0).length, down: deltas.filter(d => d < 0).length },
     und: { mean: mean(records.map(r => r.und)), sd: sd(records.map(r => r.und)) },
     sv: { item1: mean(records.map(r => r.sv[0])), item2: mean(records.map(r => r.sv[1])) },
-    rel: { item1: mean(records.map(r => r.rel[0])), item2: mean(records.map(r => r.rel[1])), mean: mean(records.flatMap(r => r.rel)) },
+    rel: { item1: mean(records.map(r => r.rel[0])), item2: mean(records.map(r => r.rel[1])), mean: mean(records.flatMap(r => r.rel)), alpha: alpha(records.map(r => r["rel"])), omega: omegaPCA(records.map(r => r["rel"])) },
     intent: { watchAgain: mean(records.map(r => r.intent[0])), readDrucker: mean(records.map(r => r.intent[1])), attr: mean(records.map(r => r.attr1)) },
-    eerie: { index: mean(eerieRow), sd: sd(eerieRow), eerie4: mean(eerie4), spine5: mean(spine5), alpha: alpha(records.map(r => r["eerie"])), omega: omegaPCA(records.map(r => r["eerie"])) },
+    eerie: { index: mean(eerieRow), sd: sd(eerieRow), eerie4: mean(eerie4), spine5: mean(spine5), alpha: alpha(records.map(r => r["eerie"])), omega: omegaPCA(records.map(r => r["eerie"])),
+      eerie4Alpha: alpha(records.map(r => r.eerie.slice(0, 4))), eerie4Omega: omegaPCA(records.map(r => r.eerie.slice(0, 4))),
+      spineAlpha: alpha(records.map(r => r.eerie.slice(4))), spineOmega: omegaPCA(records.map(r => r.eerie.slice(4))) },
     like: { mean: mean(likeRow), sd: sd(likeRow), alpha: alpha(records.map(r => r["like"])), omega: omegaPCA(records.map(r => r["like"])) },
     meti: {
       expertise: { mean: mean(expRow), sd: sd(expRow), alpha: alpha(records.map(r => r["exp"])), omega: omegaPCA(records.map(r => r["exp"])) },
-      integrity: { mean: mean(integRow), sd: sd(integRow), alpha: alpha(records.map(r => r["integ"])), omega: omegaPCA(records.map(r => r["integ"])) },
-      benevolence: { mean: mean(benRow), sd: sd(benRow), alpha: alpha(records.map(r => r["ben"])), omega: omegaPCA(records.map(r => r["ben"])), glob: mean(records.map(r => r.glob)) },
+      integrity: { mean: mean(integRow), sd: sd(integRow), alpha: alpha(records.map(r => r["integ"])), omega: omegaPCA(records.map(r => r["integ"])), lowAlpha: alpha(records.map(r => r["integ"]), 3), lowOmega: omegaPCA(records.map(r => r["integ"]), 3), lowN: records.map(r => r["integ"]).filter(it => it.every(x => x != null)).length },
+      benevolence: { mean: mean(benRow), sd: sd(benRow), alpha: alpha(records.map(r => r["ben"])), omega: omegaPCA(records.map(r => r["ben"])), lowAlpha: alpha(records.map(r => r["ben"]), 3), lowOmega: omegaPCA(records.map(r => r["ben"]), 3), lowN: records.map(r => r["ben"]).filter(it => it.every(x => x != null)).length, glob: mean(records.map(r => r.glob)) },
     },
     asaq: { engagement: { mean: mean(engRow), sd: sd(engRow), alpha: alpha(records.map(r => r["eng"])), omega: omegaPCA(records.map(r => r["eng"])) }, enjoyment: { mean: mean(enjoyRow), sd: sd(enjoyRow), alpha: alpha(enjoyRev), omega: omegaPCA(enjoyRev) } },
     attentionPct: pct(records.map(r => r.watch)),
@@ -311,7 +315,7 @@ const LOGIN = err => `<!doctype html><meta charset=utf-8><meta name=viewport con
 <button type=submit>Enter</button>${err ? `<p class=err>${err}</p>` : ""}</form>`;
 const PAGE = `<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Digital Drucker — Live Results</title><style>${STYLE}</style>
 <header><h1>Digital Drucker — Live Evaluation Results</h1><div class=sub id=hdr>Loading…</div>
-<div style="margin-top:.4rem"><a href=/drucker/export.jsonl download style="color:#fff;border:1px solid rgba(255,255,255,.45);border-radius:6px;padding:.45rem .8rem;font-size:.8rem;text-decoration:none;opacity:.92;margin-right:.4rem">Export JSONL</a><button id=refreshBtn style="font-size:.8rem">Refresh</button></div></header><main>
+<div style="margin-top:.4rem"><a href=/drucker/export.jsonl download style="color:#fff;border:1px solid rgba(255,255,255,.45);border-radius:6px;padding:.45rem .8rem;font-size:.8rem;text-decoration:none;opacity:.92;margin-right:.4rem">Export JSONL</a><button id=refreshBtn style="font-size:.8rem">Refresh</button> <button id=qualityBtn style="font-size:.8rem;background:#3a4a6b">Quality filter</button></div></header><main>
 <div class=chartbox><div class=chartk><span class=kicker>Responses to Date</span><span class=goal id=chart-goal></span></div><svg id=chart-svg viewBox="0 0 720 168" style="width:100%;height:auto;display:block" role="img" aria-label="Cumulative responses by date"></svg><div class=chartcap><span id=chart-first></span><span id=chart-last></span></div></div>
 <div class=note>Aggregate-only team view. No names, IPs or completion codes are stored; the free-text answers are shown and included in the JSONL export. It also includes the 3 responses from the “(no completion code)” copy — pilot responses, one near-zero-effort (both open-ended answers are “so”); treat them as pilot data, not as a validated sample. “Refresh” pulls the latest Qualtrics export (5-minute auto-sync when the API token is configured). Box plots show the five-number summary per metric (team view). “Export JSONL” downloads the sanitized record-level fields (no IPs, geo or completion codes); it includes the free-text answers shown below — treat the file as team-only. This is not yet a validated sample (n target ≥ 40).</div>
 <div class=grid id=kpis></div>
@@ -330,8 +334,9 @@ const PAGE = `<!doctype html><meta charset=utf-8><meta name=viewport content="wi
 <li>ASAQ engagement/enjoyment: Fitrianie et al. 2025, viewer-wording adaptation; enjoyment items 1–2 reverse-coded before averaging.</li>
 <li>AIAS-4 (Grassini 2023): 10→5-point relabel; report mean ± SD; RQ5 skeptic test = split at median/thirds.</li>
 <li>Interest change = post − pre (single items, Hidi &amp; Renninger 2006); report as single-item change, not a latent construct.</li>
-<li>SIS value items reworded class → video; report individually; α gate applies to the relevance mean.</li>
-<li>Reliability = Cronbach’s α and McDonald’s ω (total), ω estimated from the first principal component (PCA-1) of the correlation matrix on complete cases — a planning-stage estimate, not a factor-based ω from a full EFA. Both gated at n &lt; 10 (shown pale, hover for the note).</li>
+<li>SIS value items reworded class → video; the two value items are reported individually (single items, no α/ω); the 2-item relevance mean carries α and ω in the Scale Scores table.</li>
+<li>Eeriness subfactors (Ee_1–4, Ee_5–9) carry their own α/ω in the Scale Scores table; their sum of items, not the subfactor means, is what the index averages.</li>
+<li>Reliability = Cronbach’s α and McDonald’s ω (total), ω estimated from the first principal component (PCA-1) of the correlation matrix on complete cases — a planning-stage estimate, not a factor-based ω from a full EFA. Both gated at n &lt; 10 (shown pale, hover for the note). METI integrity and benevolence have too few complete cases, so they are shown with their n and marked “below gate” rather than blanked; do not describe them as passing α ≥ .70.</li>
 <li>Box plots render the five-number summary (min, Q1, median, Q3, max; quartiles via type-7 linear interpolation) of each continuous metric. At n = 4 the whiskers are individual respondents; descriptive only, team view.</li>
 <li>n &lt; 10 ⇒ α and ω shown as “— n&lt;10” (not estimable); n &lt; 40 ⇒ descriptive only, no inferential claims.</li>
 <li>“Responses to Date” chart counts sanitized responses per day (cumulative); nothing is added or imputed, main and “(no completion code)” copies included — same population as “N” above.</li>
@@ -352,8 +357,11 @@ const PAGE = `<!doctype html><meta charset=utf-8><meta name=viewport content="wi
 </main><script>
 const $ = id => document.getElementById(id);
 const D = t => '<span class=desc>'+t+'</span>';
+const storedQuality = localStorage.getItem('qualityFilter');
+let clean = storedQuality === null ? true : storedQuality === '1'; // excluded by default; click to include all
+function qualityLabel(){ const b=$('qualityBtn'); if(b) b.textContent = clean ? 'Excluding 3 low-quality — click to include all' : 'Including all — click to exclude 3 low-quality'; }
 async function load(){
-  const d = await (await fetch('/drucker/data')).json();
+  const d = await (await fetch('/drucker/data' + (clean ? '?quality=clean' : ''))).json();
   (function(){
     const svg = $('chart-svg');
     if (!svg) return;
@@ -366,6 +374,7 @@ async function load(){
     const n = series.length, maxC = Math.max(series[n-1].c, 5);
     const X = i => series.length === 1 ? (W/2) : padL + (W - padL - padR) * i / (n - 1);
     const Y = v => padT + (H - padT - padB) * (1 - v / maxC);
+    svg.innerHTML = ''; // clear previous draw: load() reruns every poll and on every filter toggle
     const pts = series.map((s, i) => [X(i), Y(s.c)]);
     const area = mk('path', { class: 'chartarea', d: 'M' + pts.map(p => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' L') + ' L' + padL + ',' + Y(0).toFixed(1) + ' L' + padL + ',' + Y(0).toFixed(1) + ' Z' });
     // build area to baseline
@@ -392,11 +401,12 @@ async function load(){
   })();
   const hdr = $('hdr');
   if(!d.n){hdr.textContent='No data yet (press Refresh)';return}
-  hdr.textContent = d.n + ' Responses | Last Updated ' + new Date(d.generated).toLocaleString();
+  hdr.textContent = d.n + ' Responses' + (d.excluded ? ' (excluding ' + d.excluded + ' low-quality)' : '') + ' | Last Updated ' + new Date(d.generated).toLocaleString();
+  qualityLabel();
   const f=(x,d=2)=>x==null?'—':(+x).toFixed(d);
   const esc=s=>String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
   $('kpis').innerHTML = [
-    ['n', d.n, 'Responses included: 4 from the main survey + 3 from the “(no completion code)” copy (pilot; one near-zero-effort, both open-ended answers are “so”).'],
+    ['n', d.n, 'Responses included: both copies of the evaluation (main + “no completion code” pilot copy). Toggle the quality filter in the header to exclude the 3 low-quality responses flagged in team review.'],
     ['Completes', d.finished + '/' + d.n, 'Responses marked Finished in Qualtrics.'],
     ['Avg Time', f(d.avgDurMin,1)+' min', 'Mean time to complete, in minutes (Qualtrics Duration).'],
     ['Interest Δ', f(d.intDelta.mean), 'Post − pre single-item interest. Scale: 1 = very uninterested, 5 = very interested. Positive = interest rose after the video.'],
@@ -409,18 +419,20 @@ async function load(){
     [['Interest Before',d.intPre,'Q4, pre-video single item. Scale: 1 = very uninterested, 5 = very interested.'],['Interest After',d.intPost,'Q5, post-video, identical item and scale. The change is descriptive, not a validated score.'],['Δ (Post − Pre)',d.intDelta,'Single-item change score (Hidi & Renninger 2006). Report direction and distribution, not significance, at this n.']].map(([k,v,t])=>'<tr><td><b>'+k+'</b>'+D(t)+'</td><td>'+f(v.mean)+'</td><td>'+f(v.sd)+'</td></tr>').join('');
   const INSUF='Sample size insufficient (n < 10): reliability is not estimable at this N — treat as unreported, not as a failed check';
   const gated=x=>x==null?'<span class=dim title="'+INSUF+'">— n<10</span>':f(x,2);
-  const scaleRow=(k,s,t)=>'<tr><td><b>'+k+'</b>'+D(t)+'</td><td>'+f(s.mean)+(s.sd!=null?' ± '+f(s.sd):'')+'</td><td>'+gated(s.alpha===undefined?null:s.alpha)+'</td><td>'+gated(s.omega===undefined?null:s.omega)+'</td></tr>';
+  const scaleRow=(k,s,t)=>'<tr><td><b>'+k+'</b>'+D(t)+'</td><td>'+f(s.mean)+(s.sd!=null?' ± '+f(s.sd):'')+'</td><td>'+(s.single?'n/a':gated(s.alpha===undefined?null:s.alpha))+'</td><td>'+(s.single?'n/a':gated(s.omega===undefined?null:s.omega))+(s.sub?' <small class=dim title="below the n ≥ 10 gate: too few complete cases to count as a passing check">'+s.sub+'</small>':'')+'</td></tr>';
   const REL_ALPHA='<a class=rel href="https://en.wikipedia.org/wiki/Cronbach%27s_alpha" target=_blank rel="noopener noreferrer" title="Cronbach’s alpha — internal-consistency reliability of a scale (opens Wikipedia)">α</a>';
   const REL_OMEGA='<a class=rel href="https://en.wikipedia.org/wiki/Internal_consistency" target=_blank rel="noopener noreferrer" title="McDonald’s omega — internal-consistency reliability, robust without tau-equivalence (opens Wikipedia: ‘Internal consistency’)">ω</a>';
   $('tbl-scales').innerHTML = '<tr><th>Scale</th><th>Mean ± SD</th><th>'+REL_ALPHA+'</th><th>'+REL_OMEGA+'</th></tr>' +
-    scaleRow('Eeriness Index (9)', {mean: d.eerie.index, sd: d.eerie.sd, alpha: d.eerie.alpha}, 'Ho & MacDorman 2017 uncanny-valley pairs, 9 items, −3..+3. Index = mean of all nine (positive = eerier). α reported only at n ≥ 10.') +
-    scaleRow('Eerie 4-Item (Eeriness Subfactor)', {mean:d.eerie.eerie4}, 'Subfactor Ee_1..Ee_4 (dull–freaky, predictable–eerie, plain–weird, ordinary–supernatural). −3..+3.') +
-    scaleRow('Spine-Tingling 5-Item (Eeriness Subfactor)', {mean:d.eerie.spine5}, 'Subfactor Ee_5..Ee_9 (boring–shocking, uninspiring–spine-tingling, predictable–thrilling, bland–uncanny, unemotional–hair-rising). −3..+3.') +
+    scaleRow('Eeriness Index (9)', {mean: d.eerie.index, sd: d.eerie.sd, alpha: d.eerie.alpha, omega: d.eerie.omega}, 'Ho & MacDorman 2017 uncanny-valley pairs, 9 items, −3..+3. Index = mean of all nine (positive = eerier). α reported only at n ≥ 10.') +
+    scaleRow('Eerie 4-Item (Eeriness Subfactor)', {mean:d.eerie.eerie4, alpha:d.eerie.eerie4Alpha, omega:d.eerie.eerie4Omega}, 'Subfactor Ee_1..Ee_4 (dull–freaky, predictable–eerie, plain–weird, ordinary–supernatural). −3..+3.') +
+    scaleRow('Spine-Tingling 5-Item (Eeriness Subfactor)', {mean:d.eerie.spine5, alpha:d.eerie.spineAlpha, omega:d.eerie.spineOmega}, 'Subfactor Ee_5..Ee_9 (boring–shocking, uninspiring–spine-tingling, predictable–thrilling, bland–uncanny, unemotional–hair-rising). −3..+3.') +
     scaleRow('Likeability (5)', d.like, 'Godspeed III likeability (Bartneck 2009), 5 semantic pairs, −3..+3 relabel (disclose). Positive = more likeable.') +
+    scaleRow('AIAS-4 Attitudes (4)', d.aias, 'Grassini 2023 AI Attitude Scale, 10→5-point relabel, 4 items. Positive = more positive attitude toward AI.') +
     scaleRow('METI Expertise (6)', d.meti.expertise, 'Hendriks et al. 2015, 6 items, −3..+3. “Unable to judge” treated as missing. Published α .91. Positive = more expert.') +
-    scaleRow('METI Integrity (4)', d.meti.integrity, 'Hendriks 2015, 4 items, −3..+3. Published α .82. Positive = more integrity.') +
-    scaleRow('METI Benevolence (4, Excl. Glob)', d.meti.benevolence, 'Hendriks 2015, 4 items, −3..+3; global trust item excluded from scoring. Published α .90. Positive = more benevolent.') +
-    scaleRow('Understanding (und_1)', d.und, 'Single item: “I understood the ideas explained in the video.” −3..+3 bipolar.') +
+    scaleRow('METI Integrity (4)', {mean: d.meti.integrity.mean, sd: d.meti.integrity.sd, alpha: d.meti.integrity.lowAlpha, omega: d.meti.integrity.lowOmega, sub: 'n=' + d.meti.integrity.lowN + ', below gate'}, 'Hendriks 2015, 4 items, −3..+3. Published α .82. Positive = more integrity.') +
+    scaleRow('METI Benevolence (4, Excl. Glob)', {mean: d.meti.benevolence.mean, sd: d.meti.benevolence.sd, alpha: d.meti.benevolence.lowAlpha, omega: d.meti.benevolence.lowOmega, sub: 'n=' + d.meti.benevolence.lowN + ', below gate'}, 'Hendriks 2015, 4 items, −3..+3; global trust item excluded from scoring. Published α .90. Positive = more benevolent.') +
+    scaleRow('SIS Relevance (2)', {mean: d.rel.mean, alpha: d.rel.alpha, omega: d.rel.omega}, 'Linnenbrink-Garcia 2010 relevance, 2 items, −3..+3. Two-item scale: α is a lower bound of the true reliability and unstable at small n — read it as indicative, not as a gate.') +
+    scaleRow('Understanding (und_1)', {mean: d.und.mean, sd: d.und.sd, single: true}, 'Single item: “I understood the ideas explained in the video.” −3..+3 bipolar.') +
     '<tr><td><b>METI Glob (Trust, Info Only)</b>'+D('Global trust / source-overall item — reported for information only, excluded from benevolence scoring. −3..+3.')+'</td><td>'+f(d.meti.benevolence.glob)+'</td><td>n/a</td><td>n/a</td></tr>';
   $('tbl-asaq').innerHTML = '<tr><th>ASAQ Subscale</th><th>Mean ± SD</th><th>'+REL_ALPHA+'</th><th>'+REL_OMEGA+'</th></tr>' +
     scaleRow('Engagement (3)', d.asaq.engagement, 'ASAQ engagement, viewer wording (Fitrianie 2025), 3 items −3..+3. α gate n ≥ 10.') +
@@ -463,7 +475,7 @@ async function load(){
     '<div class=boxcap>min ' + f(b.min) + ' | q1 ' + f(b.q1) + ' | med ' + f(b.med) + ' | q3 ' + f(b.q3) + ' | max ' + f(b.max) + '</div></div>'
   ).join('');
   const pub = [
-    ['AIAS-4 attitudes (Mean ± SD, 1–5)', 'Grassini 2023; adapt. 10→5pt', 'Report α at n ≥ 10', 'Mean '+f(d.aias.mean)+' ± '+f(d.aias.sd)+(d.aias.alpha==null?' (α — n<10)':', α='+f(d.aias.alpha,2))],
+    ['AIAS-4 attitudes (Mean ± SD, 1–5)', 'Grassini 2023; adapt. 10→5pt', 'Report α and ω at n ≥ 10', 'Mean '+f(d.aias.mean)+' ± '+f(d.aias.sd)+(d.aias.alpha==null?' (α — n<10)':', α='+f(d.aias.alpha,2))+(d.aias.omega==null?'':', ω='+f(d.aias.omega,2))],
     ['Interest change (post − pre)', 'Hidi & Renninger 2006; single items', 'n ≥ 40 before inferential stats', f(d.intDelta.mean)+' (up '+d.intDelta.up+', same '+d.intDelta.same+', down '+d.intDelta.down+')'],
     ['Eeriness Index + 2 subfactors', 'Ho & MacDorman 2017; −3..+3 relabel', 'α ≥ .70 before averaging', f(d.eerie.index)+' ± '+f(d.eerie.sd)],
     ['Likeability (Godspeed III)', 'Bartneck 2009; 5-pt → −3..+3 relabel', 'α ≥ .70', f(d.like.mean)+' ± '+f(d.like.sd)],
@@ -483,6 +495,8 @@ document.getElementById('refreshBtn').addEventListener('click', async () => {
   await load();
   b.textContent = 'Refresh'; b.disabled = false;
 });
+$('qualityBtn').addEventListener('click', () => { clean = !clean; localStorage.setItem('qualityFilter', clean ? '1' : '0'); load(); });
+qualityLabel();
 load(); setInterval(load, 15000);
 </script>`;
 // ---------- worker ----------
@@ -512,8 +526,18 @@ export default {
     }
     if (path === "/drucker") return new Response(PAGE, { headers: { "Content-Type": "text/html" } });
     if (path === "/drucker/data") {
-      const recs = JSON.parse((await env.DRUCKER.get("records")) || "[]");
-      return json(computeMetrics(recs));
+      const all = JSON.parse((await env.DRUCKER.get("records")) || "[]");
+      const cleanMode = url.searchParams.get("quality") === "clean";
+      // low-quality per practicum team (Dec 8 review): 18h tab-left-open response, and two near-zero-effort pilot answers
+      const EXCLUDE = new Set([
+        "9098036d227b881d05b80efa28e19152ffee36e4606c00e71158ba1dc0012b61",
+        "c3f0853bcef85165f146ed7976dbe3b379d2f3f4e42a307bf2f6f0b57f2feaec",
+        "547de5408c6592f10613b95f3e5f7dd198ff83ed55337594dff7cb78672d5d41",
+      ]);
+      const recs = cleanMode ? all.filter(r => !EXCLUDE.has(r.id)) : all;
+      const out = computeMetrics(recs);
+      out.excluded = all.length - recs.length;
+      return json(out);
     }
     if (path === "/drucker/export.jsonl") {
       const recs = JSON.parse((await env.DRUCKER.get("records")) || "[]");

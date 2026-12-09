@@ -1,0 +1,12 @@
+# Digital Drucker live evaluation dashboard (survey.puteri.co/drucker)
+# Deploys automatically on every push to main via Cloudflare Workers Builds.
+name = "survey-drucker"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[[kv_namespaces]]
+binding = "DRUCKER"
+id = "5baf0f453559467b978f0a2ccee670b9"
+
+[triggers]
+crons = ["*/5 * * * *"]

@@ -157,6 +157,14 @@ function dist(records, key, buckets) {
   for (const r of records) { const i = buckets.indexOf(String(r[key])); if (i >= 0) out[i][1]++; }
   return out;
 }
+function ageDist(records) {
+  const order = ["18 - 24", "25 - 34", "35 - 44", "45 or older"];
+  const counts = new Map();
+  for (const r of records) { const a = String((r.age || "")).trim(); if (a) counts.set(a, (counts.get(a) || 0) + 1); }
+  const out = order.filter(b => counts.has(b)).map(b => [b, counts.get(b)]);
+  for (const [k, v] of counts) if (!order.includes(k)) out.push([k, v]);
+  return out;
+}
 function computeMetrics(records) {
   const n = records.length;
   const aiasRow = rowMeans(records.map(r => r.aias));
@@ -218,7 +226,7 @@ function computeMetrics(records) {
     n, generated: new Date().toISOString(), free, boxes, cum,
     finished: sum(records.map(r => r.finished)),
     avgDurMin: mean(records.map(r => r.dur)) != null ? mean(records.map(r => r.dur)) / 60 : null,
-    age: dist(records, "age", ["18 - 24", "25 - 34", "35 - 44", "45 - 54", "55 - 64", "65+"]).filter(([, c]) => c > 0),
+    age: ageDist(records).filter(([, c]) => c > 0),
     aias: { mean: mean(aiasRow), sd: sd(aiasRow), alpha: alpha(records.map(r => r["aias"])), omega: omegaPCA(records.map(r => r["aias"])) },
     familiarity: dist(records, "fam", ["1", "2", "3", "4", "5"]).filter(([, c]) => c > 0),
     intPre: { mean: mean(records.map(r => r.intPre)), sd: sd(records.map(r => r.intPre)) },

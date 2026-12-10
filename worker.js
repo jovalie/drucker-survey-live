@@ -223,7 +223,7 @@ function computeMetrics(records) {
     familiarity: dist(records, "fam", ["1", "2", "3", "4", "5"]).filter(([, c]) => c > 0),
     intPre: { mean: mean(records.map(r => r.intPre)), sd: sd(records.map(r => r.intPre)) },
     intPost: { mean: mean(records.map(r => r.intPost)), sd: sd(records.map(r => r.intPost)) },
-    intDelta: { mean: mean(deltas), up: deltas.filter(d => d > 0).length, same: deltas.filter(d => d === 0).length, down: deltas.filter(d => d < 0).length },
+    intDelta: { mean: mean(deltas), sd: sd(deltas), n: deltas.length, up: deltas.filter(d => d > 0).length, same: deltas.filter(d => d === 0).length, down: deltas.filter(d => d < 0).length, upMean: mean(deltas.filter(d => d > 0)) },
     und: { mean: mean(records.map(r => r.und)), sd: sd(records.map(r => r.und)) },
     sv: { item1: mean(records.map(r => r.sv[0])), item2: mean(records.map(r => r.sv[1])) },
     rel: { item1: mean(records.map(r => r.rel[0])), item2: mean(records.map(r => r.rel[1])), mean: mean(records.flatMap(r => r.rel)), alpha: alpha(records.map(r => r["rel"])), omega: omegaPCA(records.map(r => r["rel"])) },
@@ -287,7 +287,7 @@ const STYLE = `body{font-family:Georgia,serif;background:#f7f5f0;color:#222;marg
 header{background:#1f2a44;color:#f7f5f0;padding:1.2rem 2rem}h1{margin:0;font-size:1.4rem}
 .sub{opacity:.8;font-size:.85rem;margin-top:.3rem}
 main{max-width:1100px;margin:0 auto;padding:1.5rem 2rem}
-.note{font-size:.8rem;color:#555;border-left:3px solid #b9a76b;padding:.5rem .8rem;background:#fffdf5;margin:1rem 0;line-height:1.5}
+.note{font-size:.8rem;color:#555;border-left:3px solid #b9a76b;padding:.5rem .8rem;background:#fffdf5;margin:1rem 0;line-height:1.5}.note summary{cursor:pointer;font-weight:600;color:#3a4a6b}.note[open] summary{margin-bottom:.35rem}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:.75rem;margin:1rem 0}
 .card{background:#fff;border:1px solid #ddd;border-radius:8px;padding:.7rem .8rem}
 .card .k{font-size:.72rem;color:#666;text-transform:uppercase;letter-spacing:.04em}
@@ -317,7 +317,7 @@ const PAGE = `<!doctype html><meta charset=utf-8><meta name=viewport content="wi
 <header><h1>Digital Drucker — Live Evaluation Results</h1><div class=sub id=hdr>Loading…</div>
 <div style="margin-top:.4rem"><a href=/drucker/export.jsonl download style="color:#fff;border:1px solid rgba(255,255,255,.45);border-radius:6px;padding:.45rem .8rem;font-size:.8rem;text-decoration:none;opacity:.92;margin-right:.4rem">Export JSONL</a><button id=refreshBtn style="font-size:.8rem">Refresh</button> <button id=qualityBtn style="font-size:.8rem;background:#3a4a6b">Quality filter</button></div></header><main>
 <div class=chartbox><div class=chartk><span class=kicker>Responses to Date</span><span class=goal id=chart-goal></span></div><svg id=chart-svg viewBox="0 0 720 168" style="width:100%;height:auto;display:block" role="img" aria-label="Cumulative responses by date"></svg><div class=chartcap><span id=chart-first></span><span id=chart-last></span></div></div>
-<div class=note>Aggregate-only team view. No names, IPs or completion codes are stored; the free-text answers are shown and included in the JSONL export. It also includes the 3 responses from the “(no completion code)” copy — pilot responses, one near-zero-effort (both open-ended answers are “so”); treat them as pilot data, not as a validated sample. “Refresh” pulls the latest Qualtrics export (5-minute auto-sync when the API token is configured). Box plots show the five-number summary per metric (team view). “Export JSONL” downloads the sanitized record-level fields (no IPs, geo or completion codes); it includes the free-text answers shown below — treat the file as team-only. This is not yet a validated sample (n target ≥ 40).</div>
+<details class=note><summary>About this view</summary>Aggregate-only team view. No names, IPs or completion codes are stored; the free-text answers are shown and included in the JSONL export. It also includes the 3 responses from the “(no completion code)” copy — pilot responses, one near-zero-effort (both open-ended answers are “so”); treat them as pilot data, not as a validated sample. “Refresh” pulls the latest Qualtrics export (5-minute auto-sync when the API token is configured). Box plots show the five-number summary per metric (team view). “Export JSONL” downloads the sanitized record-level fields (no IPs, geo or completion codes); it includes the free-text answers shown below — treat the file as team-only. This is not yet a validated sample (n target ≥ 40).</details>
 <div class=grid id=kpis></div>
 <h2>Interest in Drucker, Before → After the Video</h2><table id=tbl-interest></table>
 <h2>Scale Scores (Mean ± SD; Publication Gate α ≥ .70, Reported Only at n ≥ 10)</h2><table id=tbl-scales></table>
@@ -411,6 +411,7 @@ async function load(){
     ['Avg Time', f(d.avgDurMin,1)+' min', 'Mean time to complete, in minutes (Qualtrics Duration).'],
     ['Interest Δ', f(d.intDelta.mean), 'Post − pre single-item interest. Scale: 1 = very uninterested, 5 = very interested. Positive = interest rose after the video.'],
     ['% Increased', d.intDelta.up + '/' + (d.intDelta.up+d.intDelta.same+d.intDelta.down), 'Respondents whose post-video interest was higher than pre-video.'],
+    ['Interest Δ (Increased)', f(d.intDelta.upMean), 'Mean post − pre interest change among the ' + d.intDelta.up + ' respondents whose interest rose. Positive by definition of the subset.'],
     ['Attention Pass', f(d.attentionPct,0)+'%', 'Share who answered Yes — watched the full video and could hear the conversation.'],
     ['Role Check', f(d.rolecheckPct,0)+'%', 'Share who correctly identified the instructor as the AI-generated Drucker guide (disclosure comprehension, Q10).'],
     ['Willing Live', f(d.willing.mean), 'Single item: willingness to interact with the live avatar with your own question. Scale: 1 = very unlikely, 5 = very likely.']

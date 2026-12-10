@@ -7,8 +7,9 @@
  *   GET  /drucker/data       JSON metrics (cookie auth)
  *   POST /drucker/refresh    pull fresh Qualtrics export now (cookie auth)
  *   cron (every 5 minutes)     same as refresh, if QUALTRICS_TOKEN set
- * Data policy: raw responses are sanitized to ~40 numeric/bucketed fields;
- * IP, geolocation, free text, completion codes and names are dropped before storage.
+ * Data policy: raw responses are sanitized to ~40 numeric/bucketed fields plus
+ * the free-text answers (`fr`, verbatim, shown to the team in the page/export);
+ * IP, geolocation, Response IDs, completion codes, names and timestamps are one-way hashed or dropped before storage.
  */
 const SALT = "puteri-drucker-survey-live";
 const COOKIE = "drucker_team";
@@ -95,10 +96,11 @@ function csvRowsToRecords(text) {
     if (!row.length || !row[0]) continue;
     const first = String(row[0]).trim();
     if (first.startsWith("{")) continue; // importId metadata line
-    if (row.length < 84) continue;
+    if (row.length < 86) continue;
+    if (!String(row[8] || "").trim()) continue; // Response ID required (also used for one-way dedup)
     if (String(row[2]).trim().toLowerCase() === "survey preview") continue; // drop preview/test submissions (2026-12-09)
     if (String(row[15] || "").trim().toLowerCase() === "preview") continue;
-    if (!/^\s*\d+\s*-\s*\d+/.test(String(row[19] || ""))) continue; // age bucket required: drops header rows
+    if (!/^\s*\d{4}-\d{2}-\d{2}/.test(String(row[0] || ""))) continue; // data rows start with a StartDate (age buckets changed; header rows don't match)
     data.push(row);
   }
   return data;
@@ -160,7 +162,7 @@ function dist(records, key, buckets) {
 function ageDist(records) {
   const order = ["18 - 24", "25 - 34", "35 - 44", "45 or older"];
   const counts = new Map();
-  for (const r of records) { const a = String((r.age || "")).trim(); if (a) counts.set(a, (counts.get(a) || 0) + 1); }
+  for (const r of records) { const a = String((r.age || "")).trim() || "(missing)"; counts.set(a, (counts.get(a) || 0) + 1); }
   const out = order.filter(b => counts.has(b)).map(b => [b, counts.get(b)]);
   for (const [k, v] of counts) if (!order.includes(k)) out.push([k, v]);
   return out;
@@ -367,7 +369,8 @@ const $ = id => document.getElementById(id);
 const D = t => '<span class=desc>'+t+'</span>';
 const storedQuality = localStorage.getItem('qualityFilter');
 let clean = storedQuality === null ? true : storedQuality === '1'; // excluded by default; click to include all
-function qualityLabel(){ const b=$('qualityBtn'); if(b) b.textContent = clean ? 'Excluding 3 low-quality — click to include all' : 'Including all — click to exclude 3 low-quality'; }
+let excludedCount = 3;
+function qualityLabel(){ const b=$('qualityBtn'); if(b) b.textContent = clean ? 'Excluding ' + excludedCount + ' low-quality — click to include all' : 'Including all — click to exclude ' + excludedCount + ' low-quality'; }
 async function load(){
   const d = await (await fetch('/drucker/data' + (clean ? '?quality=clean' : ''))).json();
   (function(){
@@ -410,6 +413,7 @@ async function load(){
   const hdr = $('hdr');
   if(!d.n){hdr.textContent='No data yet (press Refresh)';return}
   hdr.textContent = d.n + ' Responses' + (d.excluded ? ' (excluding ' + d.excluded + ' low-quality)' : '') + ' | Last Updated ' + new Date(d.generated).toLocaleString();
+  if (d.excluded != null) excludedCount = d.excluded;
   qualityLabel();
   const f=(x,d=2)=>x==null?'—':(+x).toFixed(d);
   const esc=s=>String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
@@ -448,7 +452,7 @@ async function load(){
     scaleRow('Enjoyment (4, R1–2 Reversed)', d.asaq.enjoyment, 'ASAQ enjoyment, viewer wording; items 1–2 reverse-coded before averaging. 4 items −3..+3.');
   const row=(k,v,t)=>'<tr><th><b>'+k+'</b>'+D(t)+'</th><td>'+v+'</td></tr>';
   $('tbl-dist').innerHTML =
-    row('Age', d.age.map(([b,c])=>b+': <b>'+c+'</b>').join(' | '), 'Self-reported age band; used to describe the sample only.') +
+    row('Age', d.age.map(([b,c])=>esc(b)+': <b>'+c+'</b>').join(' | '), 'Self-reported age band; used to describe the sample only.') +
     row('Familiarity (1–5)', d.familiarity.map(([b,c])=>b+': <b>'+c+'</b>').join(' | '), 'Familiarity with Peter Drucker’s work. Scale: 1 = not at all familiar, 5 = very familiar.') +
     row('Voice Naturalness (−3..+3)', f(d.voice.natural), 'Voice subscale (Lange & Costley 2020). −3 = very unnatural, +3 = very natural.') +
     row('Voice Clarity (−3..+3)', f(d.voice.clear), 'Voice subscale (Lange & Costley 2020). −3 = very distorted, +3 = very clear.') +

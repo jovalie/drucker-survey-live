@@ -22,7 +22,7 @@ def role_correct(v):
     return (1.0 if ROLE_OK in t else 0.0) if t else None
 
 def sanitize(row, src="main"):
-    assert len(row) >= 84, f"unexpected layout ({len(row)} cols)"
+    assert len(row) >= 86, f"unexpected layout ({len(row)} cols)"
     g = lambda i: num_lead(row[i])
     rec = {
         "v": 1,
@@ -62,7 +62,8 @@ def iter_rows(path):
         if not row: continue
         first = row[0].strip()
         if first.startswith("{") or not first: continue
-        if len(row) < 84: continue
+        if len(row) < 86: continue
+        if not str(row[8] if len(row) > 8 else "").strip(): continue  # Response ID required (one-way dedup)
         if not re.match(r"^\s*\d{4}-\d{2}-\d{2}", row[0] or ""): continue  # data rows start with a StartDate (age buckets changed; header rows don't match)
         if str(row[2]).strip().lower() == "survey preview": continue  # drop preview/test submissions (2026-12-09)
         if len(row) > 15 and str(row[15]).strip().lower() == "preview": continue

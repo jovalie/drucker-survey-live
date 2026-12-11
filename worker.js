@@ -162,7 +162,8 @@ function dist(records, key, buckets) {
 function ageDist(records) {
   const order = ["18 - 24", "25 - 34", "35 - 44", "45 or older"];
   const counts = new Map();
-  for (const r of records) { const a = String((r.age || "")).trim() || "(missing)"; counts.set(a, (counts.get(a) || 0) + 1); }
+  const label = a => /prefer not to share/i.test(a) ? "Prefer not to say (18+)" : (a || "(missing)");
+  for (const r of records) { const a = label(String((r.age || "")).trim()); counts.set(a, (counts.get(a) || 0) + 1); }
   const out = order.filter(b => counts.has(b)).map(b => [b, counts.get(b)]);
   for (const [k, v] of counts) if (!order.includes(k)) out.push([k, v]);
   return out;

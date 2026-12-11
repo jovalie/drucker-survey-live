@@ -328,7 +328,7 @@ const PAGE = `<!doctype html><meta charset=utf-8><meta name=viewport content="wi
 <header><h1>Digital Drucker — Live Evaluation Results</h1><div class=sub id=hdr>Loading…</div>
 <div style="margin-top:.4rem"><a href=/drucker/export.jsonl download style="color:#fff;border:1px solid rgba(255,255,255,.45);border-radius:6px;padding:.45rem .8rem;font-size:.8rem;text-decoration:none;opacity:.92;margin-right:.4rem">Export JSONL</a><button id=refreshBtn style="font-size:.8rem">Refresh</button> <button id=qualityBtn style="font-size:.8rem;background:#3a4a6b">Quality filter</button></div></header><main>
 <div class=chartbox><div class=chartk><span class=kicker>Responses to Date</span><span class=goal id=chart-goal></span></div><svg id=chart-svg viewBox="0 0 720 168" style="width:100%;height:auto;display:block" role="img" aria-label="Cumulative responses by date"></svg><div class=chartcap><span id=chart-first></span><span id=chart-last></span></div></div>
-<details class=note><summary>About this view</summary>Aggregate-only team view. No names, IPs or completion codes are stored; the free-text answers are shown and included in the JSONL export. It also includes the 3 responses from the “(no completion code)” copy — pilot responses, one near-zero-effort (both open-ended answers are “so”); treat them as pilot data, not as a validated sample. “Refresh” pulls the latest Qualtrics export (5-minute auto-sync when the API token is configured). Box plots show the five-number summary per metric (team view). “Export JSONL” downloads the sanitized record-level fields (no IPs, geo or completion codes); it includes the free-text answers shown below — treat the file as team-only. This is not yet a validated sample (n target ≥ 40).</details>
+<details class=note><summary>About this view</summary>Aggregate-only team view. No names, IPs or completion codes are stored; the free-text answers are shown and included in the JSONL export. It includes responses from both copies of the evaluation (main and the “(no completion code)” copy); the quality filter excludes <span id=note-excl>4</span> low-quality responses flagged in team review (near-zero-effort answers, and one answered after an 18-hour tab-left-open). Treat the no-code copies as pilot data, not as a validated sample. “Refresh” pulls the latest Qualtrics export (5-minute auto-sync when the API token is configured). Box plots show the five-number summary per metric (team view). “Export JSONL” downloads the sanitized record-level fields (no IPs, geo or completion codes); it includes the free-text answers shown below — treat the file as team-only. This is not yet a validated sample (n target ≥ 40).</details>
 <div class=grid id=kpis></div>
 <h2>Interest in Drucker, Before → After the Video</h2><table id=tbl-interest></table>
 <h2>Scale Scores (Mean ± SD; Publication Gate α ≥ .70, Reported Only at n ≥ 10)</h2><table id=tbl-scales></table>
@@ -370,7 +370,7 @@ const $ = id => document.getElementById(id);
 const D = t => '<span class=desc>'+t+'</span>';
 const storedQuality = localStorage.getItem('qualityFilter');
 let clean = storedQuality === null ? true : storedQuality === '1'; // excluded by default; click to include all
-let excludedCount = 3;
+let excludedCount = 4;
 function qualityLabel(){ const b=$('qualityBtn'); if(b) b.textContent = clean ? 'Excluding ' + excludedCount + ' low-quality — click to include all' : 'Including all — click to exclude ' + excludedCount + ' low-quality'; }
 async function load(){
   const d = await (await fetch('/drucker/data' + (clean ? '?quality=clean' : ''))).json();
@@ -414,12 +414,12 @@ async function load(){
   const hdr = $('hdr');
   if(!d.n){hdr.textContent='No data yet (press Refresh)';return}
   hdr.textContent = d.n + ' Responses' + (d.excluded ? ' (excluding ' + d.excluded + ' low-quality)' : '') + ' | Last Updated ' + new Date(d.generated).toLocaleString();
-  if (d.excluded != null) excludedCount = d.excluded;
+  if (d.excluded != null) { excludedCount = d.excluded; const ne = $('note-excl'); if (ne) ne.textContent = excludedCount; }
   qualityLabel();
   const f=(x,d=2)=>x==null?'—':(+x).toFixed(d);
   const esc=s=>String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
   $('kpis').innerHTML = [
-    ['n', d.n, 'Responses included: both copies of the evaluation (main + “no completion code” pilot copy). Toggle the quality filter in the header to exclude the 3 low-quality responses flagged in team review.'],
+    ['n', d.n, 'Responses included: both copies of the evaluation (main + “no completion code” pilot copy). Toggle the quality filter in the header to exclude the ' + excludedCount + ' low-quality responses flagged in team review.'],
     ['Completes', d.finished + '/' + d.n, 'Responses marked Finished in Qualtrics.'],
     ['Avg Time', f(d.avgDurMin,1)+' min', 'Mean time to complete, in minutes (Qualtrics Duration).'],
     ['Interest Δ', f(d.intDelta.mean), 'Post − pre single-item interest. Scale: 1 = very uninterested, 5 = very interested. Positive = interest rose after the video.'],
@@ -542,11 +542,13 @@ export default {
     if (path === "/drucker/data") {
       const all = JSON.parse((await env.DRUCKER.get("records")) || "[]");
       const cleanMode = url.searchParams.get("quality") === "clean";
-      // low-quality per practicum team (Dec 8 review): 18h tab-left-open response, and two near-zero-effort pilot answers
+      // low-quality per practicum team review: 18h tab-left-open response, two near-zero-effort pilot answers,
+      // and a Dec 10 response with one-word free text ("Unsure"/"N/a") and no attention-check answer
       const EXCLUDE = new Set([
         "9098036d227b881d05b80efa28e19152ffee36e4606c00e71158ba1dc0012b61",
         "c3f0853bcef85165f146ed7976dbe3b379d2f3f4e42a307bf2f6f0b57f2feaec",
         "547de5408c6592f10613b95f3e5f7dd198ff83ed55337594dff7cb78672d5d41",
+        "808231b4351e25af8c57334a3dbbb010c1c0e46a3f85786a9536ddb7a9854b5d",
       ]);
       const recs = cleanMode ? all.filter(r => !EXCLUDE.has(r.id)) : all;
       const out = computeMetrics(recs);

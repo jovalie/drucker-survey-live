@@ -1,14 +1,14 @@
 # drucker-survey-live
 
-Source for the **Digital Drucker live evaluation dashboard** at <https://survey.puteri.co/drucker>.
+Source for the **Digital Drucker live evaluation dashboard*.
 Password-gated, aggregate-only view of the Qualtrics evaluation responses for the Fall 2026
-Digital Drucker practicum (IST 343.1, course 16195). No names, IPs, geo, or completion codes
-are stored; free-text answers are shown to the team only.
+Digital Drucker practicum (IST 343.1, course 16195). 
+
+No names, IPs, geo, or completion codes are stored; free-text answers are shown to the team only.
 
 ## Deploy
 
-Push to `main` → Cloudflare Workers Builds deploys `survey-drucker` automatically →
-<https://survey.puteri.co/drucker> is live. There is no manual deploy step.
+Push to `main` → Cloudflare Workers Builds deploys `survey-drucker` automatically. There is no manual deploy step.
 
 - Worker script: `worker.js`
 - Config: `wrangler.toml` (KV namespace `DRUCKER`, cron `*/5 * * * *`)

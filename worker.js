@@ -11,9 +11,10 @@
  * the free-text answers (`fr`, verbatim, shown to the team in the page/export);
  * IP, geolocation, Response IDs, completion codes, names and timestamps are one-way hashed or dropped before storage.
  */
-const SALT = "puteri-drucker-survey-live";
 const COOKIE = "drucker_team";
-const SURVEY_IDS = ["SV_1MntMkJ5hCooHSC", "SV_egp4khyVCHh2aAS"]; // main + "(no completion code)" copies
+// Survey IDs and the cookie salt are Worker secrets (QUALTRICS_SURVEY_IDS, COOKIE_SALT),
+// not source code: the main survey id is the first comma-separated entry.
+const surveyIds = env => (env.QUALTRICS_SURVEY_IDS || "").split(",").map(x => x.trim()).filter(Boolean);
 const API = "https://cgu.co1.qualtrics.com/API/v3";
 
 // ---------- auth ----------
@@ -21,7 +22,7 @@ async function sha256hex(s) {
   const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
   return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");
 }
-async function expectedCookie(env) { return sha256hex(SALT + (env.TEAM_PASS || "")); }
+async function expectedCookie(env) { return sha256hex((env.COOKIE_SALT || "") + (env.TEAM_PASS || "")); }
 async function authed(req, env) {
   const m = (req.headers.get("Cookie") || "").match(new RegExp(COOKIE + "=([a-f0-9]{64})"));
   return m && m[1] === (await expectedCookie(env));
@@ -278,10 +279,11 @@ async function pullExport(env, surveyId) {
 }
 async function refresh(env) {
   const recs = [];
-  for (const sid of SURVEY_IDS) {
+  const sids = surveyIds(env);
+  for (const sid of sids) {
     const p = await pullExport(env, sid);
     if (!p.ok) return p;
-    for (const r of csvRowsToRecords(p.csvText)) recs.push(await sanitizeRecord(r, sid === "SV_1MntMkJ5hCooHSC" ? "main" : "nc"));
+    for (const r of csvRowsToRecords(p.csvText)) recs.push(await sanitizeRecord(r, sid === sids[0] ? "main" : "nc"));
   }
   // merge by id
   const kv = env.DRUCKER;
@@ -521,7 +523,7 @@ export default {
     if (path === "/drucker/login" && req.method === "POST") {
       const form = await req.formData();
       if ((form.get("pass") || "") === (env.TEAM_PASS || "")) {
-        const h = await sha256hex(SALT + env.TEAM_PASS);
+        const h = await sha256hex((env.COOKIE_SALT || "") + env.TEAM_PASS);
         return new Response(null, { status: 303, headers: { Location: "/drucker", "Set-Cookie": `${COOKIE}=${h}; HttpOnly; Secure; SameSite=Strict; Path=/drucker; Max-Age=604800` } });
       }
       return new Response(LOGIN("wrong password"), { status: 200, headers: { "Content-Type": "text/html" } });

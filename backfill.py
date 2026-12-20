@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Backfill/refresh the dashboard KV store from a Qualtrics CSV export.
 Usage: python3 backfill.py <export.csv|export.zip> [more files...] > records.json
-Sanitizes identically to worker.js (drops IP/geo/codes). Main (SV_1MntMkJ5hCooHSC) + "(no completion code)" copy layouts are identical, so the same sanitizer applies; records carry src: 'main'|'nc'. No exclude/filter logic: all rows are included.
+Sanitizes identically to worker.js (drops IP/geo/codes). The main survey and the "(no completion code)" copy layouts are identical, so the same sanitizer applies; records carry src: 'main'|'nc'. No exclude/filter logic: all rows are included.
 """
 import csv, json, re, sys, hashlib, zipfile
 

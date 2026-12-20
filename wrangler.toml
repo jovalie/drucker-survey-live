@@ -1,12 +1,11 @@
 # Digital Drucker live evaluation dashboard (survey.puteri.co/drucker)
-# Deploys automatically on every push to main via Cloudflare Workers Builds.
+# The KV namespace id is deliberately NOT committed to this public repo.
+# CI regenerates this file from the CLOUDFLARE_KV_ID secret before deploy
+# (see .github/workflows/deploy.yml). For a local deploy, create your own
+# wrangler.toml with the [[kv_namespaces]] binding (ask Joan for the id).
 name = "survey-drucker"
 main = "worker.js"
 compatibility_date = "2026-12-01"
-
-[[kv_namespaces]]
-binding = "DRUCKER"
-id = "5baf0f453559467b978f0a2ccee670b9"
 
 [triggers]
 crons = ["*/5 * * * *"]

@@ -12,6 +12,20 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Write wrangler.toml from secrets
+        run: |
+          cat > wrangler.toml <<EOF
+          name = "survey-drucker"
+          main = "worker.js"
+          compatibility_date = "2026-12-01"
+
+          [[kv_namespaces]]
+          binding = "DRUCKER"
+          id = "${{ secrets.CLOUDFLARE_KV_ID }}"
+
+          [triggers]
+          crons = ["*/5 * * * *"]
+          EOF
       - name: Deploy worker
         run: npx --yes wrangler@4 deploy
         env:
